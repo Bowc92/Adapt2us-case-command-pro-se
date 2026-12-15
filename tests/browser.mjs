@@ -17,6 +17,7 @@ try{
 const levels=['Free','Plus','Premium','Complete'];
 const published=process.argv.includes('--published-assets');
 const rounds=process.argv.includes('--live')?['public']:published?levels:['standalone',...levels];
+const policy=rounds.includes('standalone')?(await readFile('local/site/_headers','utf8')).match(/Content-Security-Policy: (.+)/i)[1]:null;
 for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS_CHECK===name)) {
   const mode=levels.includes(round)?'hosted':round;
   const p=await browser.newPage({viewport:{width:1366,height:930},acceptDownloads:true});
@@ -28,7 +29,7 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   if(mode==='hosted') {
     if(!published)await p.route(base+'**',async r=>{
       const path=new URL(r.request().url()).pathname;
-      await r.fulfill({path:'local/site'+(path==='/'?'/index.html':path)});
+      await r.fulfill({path:'local/site'+(path==='/'?'/index.html':path),headers:{'Content-Security-Policy':policy}});
     });
     await p.route(login+'**',async r=>{
       const req=r.request();
@@ -186,6 +187,13 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   }
 
   await click('lock');await expect('Rivera v.');
+  await click('access');if(mode==='hosted')await click('unlock');
+  await fill('pass',pass);await submit();await expect('Synthetic matter <b>one</b>');
+  await click('search');await fill('query','Test event');
+  await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+  for(const sel of ['#app','#modal','#paper','#notice'])assert.equal(await l(sel).textContent(),'');
+  await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+  await expect('Rivera v.');assert.equal(await l('[data-do=lock]').count(),0);
   await p.reload();
   if(mode==='hosted'){
     who='user-two';await click('access');await click('unlock');await expect('Create a private workspace');await close();

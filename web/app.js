@@ -469,23 +469,39 @@ function resetIdle() {
   },840000);
   idleTimer=setTimeout(()=>lock('Locked after 15 minutes of inactivity.'),900000);
 }
+let lockGeneration=0;
+function clearWorkspace() {
+  lockGeneration++;
+  clearTimeout(idleTimer);clearTimeout(warnTimer); session=null; saved=null;scope='';
+  plan='Free';
+  data={schema:1,cases:[sampleCase()]};current=data.cases[0].id;
+  $('#paper').replaceChildren();modal.close();modal.replaceChildren();
+  app.replaceChildren();$('#notice').replaceChildren();
+}
 function lock(message) {
   if(busy && message) {idleTimer=setTimeout(()=>lock(message),1000);return;}
-  clearTimeout(idleTimer);clearTimeout(warnTimer); session=null; saved=null;scope='';
-  data={schema:1,cases:[sampleCase()]};current=data.cases[0].id;
-  $('#paper').replaceChildren();modal.close();modal.replaceChildren();visit('overview');notify(message||'Workspace locked.');
+  clearWorkspace();visit('overview');notify(message||'Workspace locked.');
+}
+function checkLock(generation) {
+  if(generation!==lockGeneration)throw Error('Workspace locked. Reopen it to check your last change.');
 }
 async function recheck() {
   if(await entitlement()!==scope)throw Error('The active account has changed. Lock and reopen this workspace.');
 }
 async function persist(next,keys=session) {
   if(!keys)throw Error('Open your own workspace to save changes.');
+  const generation=lockGeneration;
   await recheck();
+  checkLock(generation);
   const box=await Locker.seal(next,keys.key,keys.salt);
-  saved=await Locker.storage(scope,box,saved);
+  checkLock(generation);
+  const written=await Locker.storage(scope,box,saved);
+  checkLock(generation);
+  saved=written;
   session={key:keys.key,salt:keys.salt};data=next;resetIdle();
 }
 async function start(name,fd) {
+  const generation=lockGeneration;
   let keys;
   if(name==='restore') {
     if(saved&&!session)throw Error('Unlock this workspace first.');
@@ -494,14 +510,18 @@ async function start(name,fd) {
     let box;
     try {box=JSON.parse(await file.text());} catch {throw Error('Select an encrypted .ccps backup.');}
     keys=await Locker.open(box,fd.get('pass'));
+    checkLock(generation);
     await persist(keys.data,keys);
   } else if(name==='create') {
     if(fd.get('pass')!==fd.get('again'))throw Error('Passphrases did not match.');
     keys=await Locker.create(fd.get('pass'));
+    checkLock(generation);
     await persist(keys.data,keys);
   } else {
     await recheck();
+    checkLock(generation);
     keys=await Locker.open(saved,fd.get('pass'));
+    checkLock(generation);
     session={key:keys.key,salt:keys.salt};data=keys.data;resetIdle();
   }
   current=data.cases[0]?.id;
@@ -634,7 +654,9 @@ document.addEventListener('keydown',e=>{
   if(e.key==='Escape')app.classList.remove('expanded');
 });
 for(const event of ['pointerdown','keydown','input','scroll'])document.addEventListener(event,resetIdle,{passive:true});
-window.addEventListener('pagehide',()=>{if(session)lock();});
+// Remove private content without requesting new images during navigation.
+window.addEventListener('pagehide',clearWorkspace);
+window.addEventListener('pageshow',event=>{if(event.persisted)visit('overview');});
 render();
 if(standalone)run(unlockPanel);
 else {
