@@ -88,6 +88,7 @@ function dialog(title,body,wide=false) {
   modal.className = wide?'wide':'';
   modal.innerHTML = `<header><h2 id="dialog-title">${esc(title)}</h2>${action('close',icon('close'),'square','Close dialog')}</header><div class="inside">${body}<p id="error" role="alert"></p></div>`;
   if(!modal.open) modal.showModal();
+  modal.scrollTop=0;
   (modal.querySelector('[autofocus]')||modal.querySelector('button')).focus();
 }
 modal.addEventListener('close',()=>{if (!modal.open) modal.replaceChildren();});
@@ -291,20 +292,52 @@ function download(name,bytes,type='application/octet-stream') {
 }
 let plan='Free';
 const plans=[
-  ['Free','0','Case files, calendar, tasks, timeline, research, evidence, drafts and encrypted backups.'],
-  ['Plus','19.99','Everything in Free, plus a printable hearing packet organized by topic.'],
-  ['Premium','49.99','Everything in Plus, plus an evidence bundle with a source index, file fingerprints and saved copies.'],
-  ['Complete','99.99','Everything in Premium, plus one printable planner for open dates and tasks across all your cases.']
+  {name:'Free',price:'0'},
+  {name:'Plus',price:'19.99',op:'hearing',tool:'Hearing packet',info:'Print one case by topic, with dates, open tasks, events, evidence, sources and drafts.'},
+  {name:'Premium',price:'49.99',op:'bundle',tool:'Evidence bundle',info:'Download a case index with sources, fingerprints and the file copies you saved.'},
+  {name:'Complete',price:'99.99',op:'planner',tool:'All-case planner',info:'Print open hearings, deadlines and tasks across all your cases.'}
 ];
-function planPanel() {
-  dialog('Plans for individuals',`<p>Start free. No card required. Prices are in US dollars. Paid upgrades are listed for preview. Online checkout is not available yet.</p>
-    ${plans.map(([name,price,copy])=>`<div class="plan"><h3>${name} ${session&&plan===name?'<span class="tag hearing">Current</span>':''}</h3><strong>$${price}${price==='0'?'':' / month'}</strong><p>${copy}</p></div>`).join('')}
-    ${!session?action('access','Open my cases','primary'):''}`);
+const extras=plans.slice(1);
+const coreTools=[
+  'Multiple cases, timelines and search',
+  'Calendar, manual dates and tasks',
+  'Evidence files and fingerprint checks',
+  'Research notes, citation review and drafts',
+  'Case printouts, calendar and text exports',
+  'Encrypted backup and restore'
+];
+const planIndex=()=>plans.findIndex(p=>p.name===plan);
+async function checkPlan() {
+  if(!session||standalone)return;
+  try {await recheck();}
+  catch {plan=null;}
 }
+async function planPanel(denied='') {
+  await checkPlan();
+  const current=session&&plan?`<p class="plan-current">Current plan <strong>${esc(plan)}</strong>${standalone?' · Offline edition':''}</p>`:'';
+  const notice=session&&!plan?'Could not verify your current plan. Check your account and connection.':
+    denied?`${denied} is unavailable with your current access. All Free tools remain included.`:'';
+  const features=[...coreTools.map(name=>[name,0]),...extras.map(({tool},i)=>[tool,i+1])];
+  const matrix=`<table class="matrix"><caption>Monthly plans in US dollars</caption><thead><tr><th scope="col">Included features</th>${plans.map(({name,price})=>
+    `<th scope="col" ${session&&plan===name?'class="current"':''}>${name}<strong>$${price}</strong></th>`).join('')}</tr></thead>
+    <tbody>${features.map(([name,minimum])=>`<tr><th scope="row">${name}</th>${plans.map((_,i)=>i>=minimum?
+    `<td><span class="sr">Included</span>${icon('check',18)}</td>`:'<td><span class="sr">Not included</span><span aria-hidden="true">—</span></td>').join('')}</tr>`).join('')}</tbody></table>`;
+  const mobile=`<div class="price-cards"><h3>Free · $0</h3><ul>${coreTools.map(tool=>`<li>${tool}</li>`).join('')}</ul></div>`;
+  dialog('Plans for individuals',`${current}${notice?`<p role="status">${esc(notice)}</p>`:''}
+    <p>Free is available now. Each higher plan includes the one before it. Paid checkout is off.</p>
+    ${matrix}${mobile}
+    <div class="plan-details">${extras.map(({name,price,tool,info})=>`<div><h3>${name} · $${price}/month</h3><strong>${tool}</strong><p>${info}</p></div>`).join('')}</div>
+    <p>Prices in USD. Cases stay on this device. Paid exports require an online account with access to that plan.</p>
+    ${!session?action('access','Open my cases','primary'):action('export','Export & backup','outline')}`,true);
+}
+const caseLine=c=>[c.title,c.number&&'#'+c.number,c.court].filter(Boolean).join(' · ');
+const safeFile=name=>name.replace(/[\\/:*?"<>|\u202a-\u202e]/g,'_');
 async function premium(type) {
   if(!session||standalone)return planPanel();
+  const tool=extras.find(p=>p.op===type);
+  if(!tool||!active())throw Error('Select a case before exporting.');
   const response=await fetch(accessURL.replace(/access$/,type),{method:'POST',credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
-  if(response.status===403)return planPanel();
+  if(response.status===403)return planPanel(tool.tool);
   if(!response.ok)throw Error('Sign in and check access again before using this export.');
   const result=await response.json();
   if(!session||scope!==result.workspace)throw Error('Lock and reopen your own workspace first.');
@@ -312,20 +345,30 @@ async function premium(type) {
   if(type==='bundle') {
     const items=records().filter(e=>e.kind==='evidence').sort(byDate);
     if(!items.length)throw Error('Add evidence before exporting a bundle.');
-    const files=items.map((e,i)=>({index:i+1,title:e.title,date:e.day,source:e.source,file:e.file,sha256:e.hash,base64:e.bytes,notes:e.notes}));
-    const rows=files.map(f=>[f.index,f.date,f.title,f.source,f.file,f.sha256,f.base64?'Yes':'No',f.notes]);
+    for(const item of items) {
+      if(item.bytes&&await Locker.digest(Locker.decode(item.bytes))!==item.hash)
+        throw Error('A saved copy does not match its fingerprint. Review the evidence before exporting.');
+    }
+    const copies=items.filter(e=>e.bytes).length;
+    const rows=items.map((e,i)=>[i+1,format(e.day),e.title,e.source,e.file||'—',e.hash||'Not recorded',e.bytes?'Yes':'No',e.notes]);
     const cell=(x,tag='td')=>'<'+tag+'>'+esc(x)+'</'+tag+'>';
-    const html=`<!doctype html><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'"><title>Evidence inventory</title><style>body{font:15px system-ui;margin:3%}table{border-collapse:collapse;width:100%}td,th{padding:8px;border:1px solid #ccc;overflow-wrap:anywhere;white-space:pre-wrap;max-width:15em}</style>
-    <h1>${esc(title)}</h1><h2>${esc(active().title)}</h2><p>Personal working copy. Keep the original files separately. Open only files you trust.</p>
-    <table><thead><tr>${columns.map(x=>cell(x,'th')).join('')}</tr></thead><tbody>${rows.map(row=>'<tr>'+row.map(x=>cell(x)).join('')+'</tr>').join('')}</tbody></table>
-    <h2>Saved copies</h2>${files.filter(f=>f.base64).map(f=>`<p><a href="data:application/octet-stream;base64,${esc(f.base64)}" download="${esc(f.file)}">${f.index}. ${esc(f.file)}</a></p>`).join('')}`;
+    const html=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>Evidence inventory</title>
+    <style>body{font:15px/1.5 system-ui;margin:4%;color:#10284a}h1{margin:8px 0}section{overflow:auto}table{border-collapse:collapse;text-align:left;width:100%;min-width:870px}td,th{padding:10px;border:1px solid #ccd7e6;overflow-wrap:anywhere;white-space:pre-wrap;vertical-align:top}th{background:#eff5fd}td:nth-child(6){font:12px/1.5 monospace;width:17%}a{color:#1057bd}aside{background:#eff5fd;padding:14px}small{font-weight:700;letter-spacing:.1em;color:#135cc3}@media print{@page{size:landscape;margin:12mm}body{margin:0;font-size:10pt}table{min-width:0}tr{break-inside:avoid}section{overflow:visible}}</style></head><body>
+    <small>CASE COMMAND PRO SE</small><h1>${esc(title)}</h1><h2>${esc(caseLine(active()))}</h2>
+    <aside>${items.length} evidence item(s) · ${copies} saved file(s) · ${format(fromToday())}. This file is unencrypted. Keep it private and retain your originals.</aside>
+    <h2>Source index</h2><section><table><thead><tr>${columns.map(x=>cell(x,'th')).join('')}</tr></thead>
+    <tbody>${rows.map(row=>'<tr>'+row.map(x=>cell(x)).join('')+'</tr>').join('')}</tbody></table></section>
+    <h2>Saved copies</h2><p>${copies?'Only files saved with an encrypted copy are included. Open only files you trust.':'No file copies were saved. This bundle contains the index only.'}</p>
+    ${items.map((e,i)=>e.bytes?`<p><a href="data:application/octet-stream;base64,${esc(e.bytes)}" download="${esc(safeFile(e.file))}">${i+1}. ${esc(e.file)}</a></p>`:'').join('')}</body></html>`;
     download('evidence-inventory.html',html,'text/html;charset=utf-8');modal.close();return;
   }
-  const selected=type==='planner'?data.cases:[active()];
-  const all=selected.flatMap(c=>c.entries.map(e=>({...e,matter:c.title}))).sort(byDate);
-  $('#paper').innerHTML=`<h1>${esc(title)}</h1><p>Working copy · ${format(fromToday())} · Review dates, original sources and notices.</p>`+
-    groups.map(([name,...kinds])=>`<h2>${esc(name)}</h2>`+(all.filter(e=>kinds.includes(e.kind)&&!e.done).map(e=>
-      `<article><h3>${format(e.day)} ${hour(e.time)} · ${esc(e.matter)} · ${esc(e.title)}</h3>${detail('Source',e.source)}${detail('Notes',e.notes)}${detail('File',e.file)}${e.kind==='research'?detail('Review',e.review||'Needs review'):''}</article>`).join('')||'<p>No open entries.</p>')).join('');
+  const planner=type==='planner';
+  const selected=planner?data.cases:[active()];
+  const all=selected.flatMap(c=>c.entries.filter(e=>!e.done).map(e=>({...e,matter:caseLine(c)}))).sort(byDate);
+  $('#paper').innerHTML=`<div class="print-brand">Case Command Pro Se · ${format(fromToday())}</div><h1>${esc(title)}</h1>
+    ${planner?'':`<p class="print-case">${esc(caseLine(active()))}</p>`}<p>Personal working copy. Review dates and original sources before acting.</p>`+
+    groups.map(([name,...kinds])=>`<h2>${esc(name)}</h2>`+(all.filter(e=>kinds.includes(e.kind)).map(e=>
+      `<article><h3>${format(e.day)} ${hour(e.time)} · ${planner?'':types[e.kind]+' · '}${esc(e.title)}</h3>${planner?detail('Case',e.matter):''}${detail('Source',e.source)}${detail('Notes',e.notes)}${detail('File',e.file)}${detail('SHA-256',e.hash)}${e.kind==='research'?detail('Review',e.review?'Checked by user on '+format(e.review):'Needs review'):''}</article>`).join('')||'<p>No open entries.</p>')).join('');
   modal.close();window.print();
 }
 
@@ -333,11 +376,15 @@ function exportsPanel() {
   if(!active()&&!session)return access();
   dialog('Export & backup',`<p>Encrypted backups include every case and any file copies you saved. Keep the passphrase separately. Printouts, calendar files and text exports are readable by anyone with access to them.</p>
     ${session?`<div class="actions">${action('backup',icon('shield')+'Encrypted backup','primary')}${action('restore','Restore backup','outline')}</div>`:'<p>This is a sample case. Your own cases will have encrypted backup and restore controls here.</p>'}
-    ${active()?`<div class="actions">${action('print',icon('print')+'Print / Save PDF','outline')}${action('ics',icon('deadline')+'Calendar file','outline')}</div>${session&&!standalone?`<p>Extra exports create unencrypted files. Keep them private.</p><div class="quick">${[['hearing','Hearing packet · Plus'],['bundle','Evidence bundle · Premium'],['planner','All-case planner · Complete']].map(([k,n])=>action('premium',icon('export')+n,'','',k)).join('')}</div>`:''}`:''}`);
+    ${active()?`<div class="actions">${action('print',icon('print')+'Print / Save PDF','outline')}${action('ics',icon('deadline')+'Calendar file','outline')}</div>${session&&!standalone?`<p>Extra exports are unencrypted. Keep them private.</p>
+    <div class="quick tier-tools">${extras.map(({op,tool,name},i)=>{
+      const included=planIndex()>i;
+      return action('premium',icon(included?'export':'lock')+tool+'<span>'+(plan===null?'Check access':included?'Included':name+' or higher').replace('Complete or higher','Complete')+'</span>','','',op);
+    }).join('')}${action('plans',icon('shield')+'Compare plans')}</div>`:''}`:''}`);
 }
 function calendarExport() {
   const rows = records().filter(e=>actionable(e)&&!e.done);
-  if(!rows.length)return notify('No open dates or tasks to export.');
+  if(!rows.length)throw Error('No open dates or tasks to export.');
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
   const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ADAPT2US//CCPS//EN'];
   for(const e of rows) {
@@ -384,8 +431,10 @@ async function entitlement() {
   if(standalone){plan='Free';return 'local';}
   const response=await fetch(accessURL,{method:'POST',credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
   if(!response.ok)throw Error(({401:'Sign in to your Case Command account, then return here and check access.',403:'Sign in with a personal Case Command account.'})[response.status]||'The account service is unavailable. Please try again later.');
-  const {workspace,plan:level}=await response.json();plan=level;
+  const {workspace,plan:level}=await response.json();
   if(!/^[a-f0-9]{64}$/.test(workspace))throw Error('No Pro Se workspace was authorized.');
+  if(session&&workspace!==scope)throw Error('The active account has changed. Lock and reopen this workspace.');
+  plan=plans.some(p=>p.name===level)?level:null;
   return workspace;
 }
 function access() {
@@ -521,14 +570,14 @@ async function handle(key,val) {
     case 'close':modal.close();break;
     case 'go':visit(val);break;
     case 'help':help();break;
-    case 'plans':planPanel();break;
+    case 'plans':await planPanel();break;
     case 'premium':await premium(val);break;
     case 'access':await access();break;
     case 'unlock':await unlockPanel();break;
     case 'restore':restorePanel();break;
     case 'backup':if(saved&&session)download('Case-Command-'+fromToday()+'.ccps',JSON.stringify(saved));break;
     case 'lock':lock();break;
-    case 'export':exportsPanel();break;
+    case 'export':await checkPlan();exportsPanel();break;
     case 'print':printCase();break;
     case 'ics':calendarExport();break;
     case 'select':current=val;visit('overview');break;
@@ -544,7 +593,7 @@ async function handle(key,val) {
     case 'attachment':{
       const e=find(val), bytes=Locker.decode(e.bytes);
       if(await Locker.digest(bytes)!==e.hash)throw Error('File does not match its fingerprint.');
-      download(e.file.replace(/[\\/:*?"<>|\u202a-\u202e]/g,'_'),bytes);break;
+      download(safeFile(e.file),bytes);break;
     }
     case 'toggle':{
       const next=structuredClone(data),e=next.cases.find(x=>x.id===current).entries.find(x=>x.id===val);
@@ -588,4 +637,11 @@ for(const event of ['pointerdown','keydown','input','scroll'])document.addEventL
 window.addEventListener('pagehide',()=>{if(session)lock();});
 render();
 if(standalone)run(unlockPanel);
+else {
+  function openPlanLink(){
+    if(location.hash==='#plans'&&!modal.open)run(planPanel);
+  }
+  window.addEventListener('hashchange',openPlanLink);
+  openPlanLink();
+}
 })();

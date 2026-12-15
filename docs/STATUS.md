@@ -14,3 +14,18 @@ Paid tools have been exercised with synthetic grants. No checkout, card collecti
 Local checks cover the original three Python tests, five Node tests, simulated identity, isolated Worker runtime and Chrome workflows with synthetic cases. Live checks covered registration, personal access, lock and reopen, denied paid access, account logout, public pages and deployed asset hashes. The temporary test account was removed. No real case data was migrated.
 
 Remaining verification includes physical mobile devices, cross-browser storage behavior, accessibility review with assistive technology, independent security review, paid provider integration and recovery across devices. No automatic cloud sync, legal advice, case-law lookup or automated filing is provided.
+
+## Tier verification
+
+[Compare the plans](https://ccps.adapt2us.com/#plans). All four hosted plans include the free organizer. The standalone build provides the free tools without an account. Paid formats require a signed-in personal account with a valid server grant.
+
+| Export | Free | Plus | Premium | Complete |
+| --- | --- | --- | --- | --- |
+| Case summary, draft text, calendar and encrypted backup | Yes | Yes | Yes | Yes |
+| Hearing packet for the selected case | No | Yes | Yes | Yes |
+| Evidence inventory with optional saved copies | No | No | Yes | Yes |
+| Planner with open dates and tasks across cases | No | No | No | Yes |
+
+Run `node tests/browser.mjs` after the build. This creates independent test profiles for the standalone edition and each hosted plan, using synthetic personal accounts and the product's actual authorization module. The browser checks all twelve paid export decisions. It opens exported inventories, retrieves the embedded copy, compares its bytes, verifies that fingerprint-only items have no embedded file and checks the case selection in each printable output. A simulated downgrade must leave the encrypted backup unchanged. Test PDFs and synthetic backups are written to ignored local storage.
+
+`node tests/browser.mjs --live` checks the public interface and signed-out denial. `node tests/browser.mjs --published-assets` runs the tier tests on the deployed website files with the account and grant responses supplied by the isolated test harness. Neither test purchases a subscription or grants a real account paid access.
