@@ -1,10 +1,29 @@
 # Case Command Pro Se
 
-## Case Command Pro Se development foundation
-Standalone ADAPT2US product using shared framework v1.1. See [architecture](docs/ARCHITECTURE.md), [implementation status](docs/STATUS.md), and [development rules](AGENTS.md).
+[Open Case Command Pro Se](https://ccps.adapt2us.com/) to explore a fictional case. Select **Open my cases**, sign in or register for a Case Command account, then return and select **Check access**. Set a separate workspace passphrase. Keep that passphrase and an encrypted backup somewhere safe.
 
-Python 3.10+; run from repository root:
+The personal workspace is free. Paid export tiers are listed for preview. There is no checkout. See [status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md) and [development rules](AGENTS.md).
+
+## Run locally
+
+Use Node 24 or newer. No runtime package installation is required.
+
 ```sh
+node tools/build.mjs
+node --test tests/web.test.mjs
 python -m unittest discover -s tests -v
-``
-Local prototype: `case_pro_se/core.py`. Synthetic data only; not a hosted or authenticated service. Tests not yet verified as executed. Proposed commercial product, no deployment or paid resources. Public visibility does not itself grant an open-source license. No private data or credentials in Git.
+```
+
+Open `local/Case Command Pro Se.html` in a current desktop browser to work offline. Keep the file at a stable path. Local file storage depends on the browser. Clear browser storage only after exporting the workspace and verifying the backup. A second computer or browser needs a manual restore. The passphrase cannot be recovered.
+
+`local/site` contains the hosted build. The account adapter is separate. Use only synthetic fixtures in development. Browser tests use Playwright Core 1.56.1 (Apache-2.0) with locally installed Chrome. Set `CCPS_PLAYWRIGHT` to a module specifier if Playwright Core is installed externally.
+
+```sh
+node tests/browser.mjs
+node tests/browser.mjs --live
+node tools/check-live.mjs
+```
+
+The public build uses a text logo unless authorized artwork is available at `local/wordmark.webp`. The build verifies the approved digest. The live file comparison expects that artwork and curl. No confidential records or private deployment credentials belong in this repository.
+
+Python 3.10+ is sufficient for the original standalone SQLite core and its tests. The browser workspace does not automatically import SQLite records. Public repository visibility does not grant an open-source license.

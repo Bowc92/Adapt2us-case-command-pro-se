@@ -5,11 +5,11 @@
   "displayName": "Case Command Pro Se",
   "distribution": "individual-product",
   "role": "product-runtime",
-  "canonicalHost": "prose.adapt2us.com",
-  "domainStatus": "proposed",
-  "accessModel": "verified-account-and-paid-entitlement",
+  "canonicalHost": "ccps.adapt2us.com",
+  "domainStatus": "owner-confirmed-target",
+  "accessModel": "verified-account-free-with-paid-tiers",
   "accountFramework": "adapt2us-identity-v1",
   "billingFramework": "adapt2us-entitlements-v1",
   "standaloneRequired": true,
-  "integrationStatus": "contract-only"
+  "integrationStatus": "target-not-verified"
 }
