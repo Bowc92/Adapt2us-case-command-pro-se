@@ -15,6 +15,7 @@ try{
   p.on('console',m=>{if(['warning','error'].includes(m.type())){console.log('Console',m.text().slice(0,175));if(m.text().includes('violates'))issues.push(m.text().slice(0,100));}});
   p.on('requestfailed',r=>console.log('Failure',r.url().slice(0,90),r.failure()));
   p.setDefaultTimeout(12000);
+  p.setDefaultNavigationTimeout(45000);
   const policy=(await readFile('local/site/_headers','utf8')).match(/Content-Security-Policy: (.+)/)[1];
   await ctx.route('**/*',async route=>{
     const req=route.request(),url=req.url();

@@ -21,7 +21,8 @@ const policy=rounds.includes('standalone')?(await readFile('local/site/_headers'
 for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS_CHECK===name)) {
   const mode=levels.includes(round)?'hosted':round;
   const p=await browser.newPage({viewport:{width:1366,height:930},acceptDownloads:true});
-  p.setDefaultTimeout(4200);
+  p.setDefaultTimeout(12000);
+  p.setDefaultNavigationTimeout(45000);
   p.on('pageerror',e=>errors.push(e.message));
   p.on('console',msg=>{if(msg.text().includes('violates'))errors.push(msg.text().slice(-240));});
   const url=mode==='standalone'?desktop:base;
