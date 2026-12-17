@@ -4,13 +4,19 @@
 
 The personal workspace is free. Paid export tiers are listed for preview. There is no checkout. See [status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md) and [development rules](AGENTS.md).
 
+## Case assistant
+
+Choose **Try a notice** for a fictional example. In an unlocked personal workspace choose **Read a notice**, or **Fill from a notice** in the new case dialog. Choose an English PDF, photo or text file, or paste text. Compare every suggestion with the original, edit or uncheck individual entries, confirm the destination and save once. The standalone edition reads pasted text and TXT files.
+
+**Ask my case** finds saved records for questions about upcoming hearings, open deadlines, tasks, evidence, drafts, events and research. Answers link to the records. The overview refreshes when displayed. There is no background monitoring. See [architecture and reader limits](docs/ARCHITECTURE.md).
+
 ## Run locally
 
-Use Node 24 or newer. No runtime package installation is required.
+Use Node 24 or newer. The build uses Node and tar. The first build downloads four browser distributions from the npm registry, verifies their SHA-512 hashes, and extracts only selected files under local/. No package installation scripts run. Keep the ignored archive cache for subsequent offline builds.
 
 ```sh
 node tools/build.mjs
-node --test tests/web.test.mjs
+node --test tests/*.test.mjs
 python -m unittest discover -s tests -v
 ```
 
@@ -20,6 +26,8 @@ Open `local/Case Command Pro Se.html` in a current desktop browser to work offli
 
 ```sh
 node tests/browser.mjs
+node tests/notice-browser.mjs
+node tests/notice-browser.mjs --offline
 node tests/browser.mjs --live
 node tools/check-live.mjs
 ```

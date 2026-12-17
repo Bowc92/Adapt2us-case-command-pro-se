@@ -3,6 +3,7 @@
 const $ = selector => document.querySelector(selector);
 const app = $('#app'), modal = $('#modal');
 const paths = {
+  spark:'M10 4l2.3 6.7L19 13l-6.7 2.3L10 22l-2.3-6.7L1 13l6.7-2.3zM19 1v6m-3-3h6',
   overview:'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   cases:'M3 7V5h7l2 2h9v13H3z M3 10h18',
   deadline:'M3 5h18v16H3z M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2',
@@ -85,19 +86,185 @@ function notify(text) {
   notify.timer=setTimeout(()=>note.textContent='',4800);
 }
 function dialog(title,body,wide=false) {
+  if(title!=='Review notice'&&title!=='Reading notice')forgetNotice();
   modal.className = wide?'wide':'';
   modal.innerHTML = `<header><h2 id="dialog-title">${esc(title)}</h2>${action('close',icon('close'),'square','Close dialog')}</header><div class="inside">${body}<p id="error" role="alert"></p></div>`;
   if(!modal.open) modal.showModal();
   modal.scrollTop=0;
   (modal.querySelector('[autofocus]')||modal.querySelector('button')).focus();
 }
-modal.addEventListener('close',()=>{if (!modal.open) modal.replaceChildren();});
+modal.addEventListener('close',()=>{if (!modal.open) {forgetNotice();modal.replaceChildren();}});
 modal.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
 function error(err) {
   const msg=err.name==='TimeoutError'||err.message==='Failed to fetch'?'Cannot reach the account service. Check your connection and try again.':(err.message||'Unable to complete this action.');
   if(modal.open && $('#error')) $('#error').textContent=msg;
   else notify(msg);
 }
+// Notice intake never persists a proposal until a personal workspace confirms the review.
+let notice=null,scan=null;
+function forgetNotice(){
+  scan?.abort();scan=null;notice=null;
+}
+function dailyBrief(){
+  const today=fromToday(),pending=dates();
+  const past=pending.filter(e=>e.day<today).length;
+  const next=pending.find(e=>e.day>=today);
+  const tasks=openTasks().filter(e=>e.day<=today).length;
+  const parts=[];
+  if(past)parts.push(past+(past===1?' past date needs review':' past dates need review'));
+  if(next)parts.push('Next '+types[next.kind].toLowerCase()+' · '+format(next.day)+(next.time?' at '+hour(next.time):''));
+  if(tasks)parts.push(tasks+(tasks===1?' task':' tasks')+' dated today or earlier');
+  return parts.length?parts.join(' · '):'Turn a notice into dates, tasks and a draft.';
+}
+function assistantBar(hasCase) {
+  return `<section class="assistant" aria-label="Case assistant">
+    <div class="assisticon">${icon('spark',23)}</div>
+    <div class="assistcopy"><strong>Case assistant</strong><p>${session?(hasCase&&page==='overview'?dailyBrief():'Turn a notice into dates, tasks and a draft.'):'Try a fictional notice or ask about this sample case.'}</p></div>
+    <div class="assistbuttons">${hasCase?action('ask','Ask my case','outline'):''}${action('intake',icon('file',17)+(session?'Read a notice':'Try a notice'),'primary')}</div>
+  </section>`;
+}
+function askCase() {
+  dialog('Ask my case',`<p>Search the records in <strong>${esc(active().title)}</strong>. Open an answer to check its source.</p>
+    <form data-form="ask"><div class="askline"><input maxlength="200" aria-label="Question about my records" autofocus required autocomplete="off" name="question" placeholder="When is my next hearing?"><button type="submit" class="primary">Ask</button></div></form>
+    <div class="prompts">${['Next hearing','What is due?','Open tasks','Overdue','Evidence','Unchecked citations'].map(s=>action('prompt',s,'link','',s)).join('')}</div>
+    <div id="answers" aria-live="polite"></div><p>Answers use this case only. For legal questions, contact a qualified professional.</p>`,true);
+  answer('Upcoming dates');
+}
+function answer(q) {
+  const {list,heading}=Intake.ask(q,records(),fromToday());
+  const first=list[0];
+  const lead=first&&['Upcoming hearings','Upcoming dates','Open deadlines'].includes(heading)
+    ?'<p class="case-target">'+(first.day<fromToday()?'Check this past date':'First on your calendar')+' · '+esc(first.title)+' · '+longDay(first.day)+(first.time?' at '+hour(first.time):'')+'</p>':'';
+  $('#answers').innerHTML=lead+`<h3>${heading} · ${list.length}</h3>`+
+    (list.slice(0,15).map(e=>action('view',`<span class="tile ${e.kind}">${icon(e.kind)}</span><span class="rowtitle">${esc(e.title)}<small>${format(e.day)} ${hour(e.time)} · ${esc(e.source)}</small></span>${icon('right',16)}`,'row','',e.id)).join('')||'<p>No matching entries found in this case. Check the original documents.</p>')+
+    (list.length>15?'<p>Showing the first 15. Open the relevant section for all entries.</p>':'');
+}
+function startNotice() {
+  forgetNotice();
+  if(!session){
+    const text=['Maple County Civil Court','Rivera v. Northstar Rentals','Case No. CV-2026-01482',
+      'Notice issued on '+format(fromToday(-1)), 'Hearing scheduled for '+format(fromToday(21))+' at 10:30 AM',
+      'Exhibit list due by '+format(fromToday(14))+' at 4:00 PM','Bring copies of the lease.','Organize the photographs.'].join('\n');
+    return propose(text,null);
+  }
+  dialog('Read a notice',`<p>Choose a notice or paste its text. The assistant reads it on this device. You’ll review the suggestions before saving.</p>
+    <label class="drop">${icon('file',23)} <strong>Choose ${standalone?'a text file':'a document or photo'}</strong>
+      <small>${standalone?'Plain text in this offline edition':'PDF, JPG, PNG, WebP or TXT · English · up to 8 MB'}</small>
+      <input type="file" id="noticefile" accept="${standalone?'.txt':'.pdf,.jpg,.jpeg,.png,.webp,.txt'}"></label>
+    ${form('intake',`<label>Or paste the notice<textarea name="noticeText" rows="6" maxlength="55000" required spellcheck="false" placeholder="Paste the court name, case number and notice text here…"></textarea></label>`,'Read text')}
+    <p>${standalone?'The hosted reader can also scan images and PDFs.':'Up to 25 pages including six scanned pages. The reader loads from CCPS when needed. <a class="link" target="_blank" rel="noopener" href="reader/notices.txt">Reader credits</a>'}</p>`,true);
+  const zone=$('.drop');
+  zone.ondragover=event=>{event.preventDefault();zone.classList.add('over');};
+  zone.ondragleave=()=>zone.classList.remove('over');
+  zone.ondrop=event=>{event.preventDefault();zone.classList.remove('over');if(event.dataTransfer.files[0])loadNotice(event.dataTransfer.files[0]);};
+}
+async function loadNotice(file){
+  if(!session||scan||!file)return;
+  if(!file.size||file.size>8*1024*1024){error(Error('Select a nonempty file up to 8 MB.'));return;}
+  const job=scan=new AbortController(),generation=lockGeneration;
+  const show=s=>{if(scan===job&&$('#scanstatus'))$('#scanstatus').textContent=s;};
+  dialog('Reading notice',`<p>${esc(file.name)}</p><progress aria-label="Reading the document"></progress><p role="status" id="scanstatus">Opening on this device…</p>${action('close','Cancel','outline')}`);
+  const timer=setTimeout(()=>job.abort(),100000);
+  try{
+    const bytes=await fileBytes(file),hash=await Locker.digest(bytes);
+    job.signal.throwIfAborted();
+    const result=await Promise.race([NoticeReader.read(bytes,file.name,job.signal,show),
+      new Promise((_,reject)=>job.signal.addEventListener('abort',()=>reject(Error('Timed out.')),{once:true}))]);
+    if(scan!==job||generation!==lockGeneration||!modal.open)return;
+    await propose(result.text,{file:file.name.slice(0,300),bytes,hash,scans:result.scans});
+  }catch(err){
+    if(generation!==lockGeneration||!modal.open||scan!==job)return;
+    startNotice();
+    error(Error(err.name==='PasswordException'?'This PDF requires a password. Paste the notice text instead.':
+      'Could not read the whole notice. Try a clear image, a shorter unlocked PDF or paste the text.'));
+  }finally{clearTimeout(timer);if(scan===job)scan=null;}
+}
+const caseKey=s=>s.trim().toLowerCase().replace(/\s+/g,'');
+async function propose(raw,upload){
+  const text=raw.trim();
+  if(text.length<8||text.length>55000||text.includes('\u0000'))throw Error('Choose 8 to 55,000 characters of readable notice text.');
+  const generation=lockGeneration;
+  const hash=upload?.hash||await Locker.digest(new TextEncoder().encode(text));
+  checkLock(generation);
+  const info=Intake.analyze(text);
+  const matched=info.number?data.cases.filter(c=>caseKey(c.number)===caseKey(info.number)):[];
+  const target=info.number?(matched.length===1?matched[0]:null):active();
+  notice={info,text,hash,upload,generation,target:target?.id||'',source:upload?.file||(session?'Pasted notice':'Fictional example')};
+  reviewNotice();
+}
+function reviewNotice(){
+  const {info,text,upload,target,source,hash}=notice;
+  const c=data.cases.find(x=>x.id===target);
+  const old=c?.entries||[];
+  const duplicate=old.some(e=>e.hash===hash||e.source.endsWith(' · '+hash.slice(0,16)));
+  const rows=info.rows.map((r,i)=>{
+    const exists=old.some(e=>e.kind===r.kind&&e.day===(r.day||fromToday())&&e.time===r.time&&caseKey(e.title)===caseKey(r.title));
+    const selected=r.selected&&!exists&&!duplicate;
+    return `<div class="suggestion">
+      <label class="inline"><input type="checkbox" data-pick name="pick${i}" ${selected?'checked':''}>${types[r.kind]}${exists?' · already recorded':''}</label>
+      <blockquote>${esc(r.quote)}</blockquote>
+      <details class="suggest-fields" ${selected?'':'hidden'}><summary><span>${r.day?format(r.day):'Today · task'} ${hour(r.time)}</span> · Edit</summary>${field('title'+i,'Entry title',r.title,{max:160})}
+      <div class="pair">${field('day'+i,r.kind==='task'?'Personal checklist date':'Date',r.day||fromToday(),{type:'date'})}${field('time'+i,'Local time',r.time,{type:'time'})}</div></details></div>`;
+  }).join('');
+  const warnings=info.warnings.map(w=>`<li><strong>${esc(w.reason)}</strong> ${esc(w.line)}</li>`).join('');
+  const destination=c?`<p class="case-target">${icon('cases',17)} ${esc(caseLine(c))}</p>`:
+    field('title','Case name',info.title||('Case '+info.number).trim(),{required:true,max:160})+
+    `<div class="pair">${field('number','Case number',info.number)}${field('court','Court',info.court)}</div>`;
+  const body=`<p>${session?'Only checked items will be added.':'Fictional example. Open your own workspace to read and save a notice.'} Check names, dates and times against the original.</p>
+    ${upload?.scans?'<p class="caution">Scanned text can contain mistakes. Compare every line with your copy.</p>':''}
+    <details><summary>${esc(source)} · Read extracted text</summary><p class="extracted">${esc(text)}</p></details>
+    ${session?`<label>Save to<select id="destination"><option value="">New case</option>${data.cases.map(x=>`<option value="${x.id}" ${x.id===target?'selected':''}>${esc(caseLine(x))}</option>`).join('')}</select></label>`:''}
+    ${destination}
+    ${duplicate?'<p class="caution">This notice is already in this case. No new entries selected.</p>':''}
+    ${warnings?`<div class="caution"><strong>Check manually</strong><ul>${warnings}</ul></div>`:''}
+    <h3>${info.rows.length} proposed entries</h3>
+    ${rows||'<p>No clear dates or tasks found. You can still keep the source and a working draft. Enter dates manually.</p>'}
+    ${info.rows.some(r=>r.kind==='task')?'<p>Today is a personal checklist date for undated tasks. Check the original for court deadlines.</p>':''}
+    <label class="inline"><input type="checkbox" name="keep" ${duplicate?'':'checked'}> Save the extracted text${upload?' and an encrypted copy of the original file':''} in Evidence</label>
+    <label class="inline"><input type="checkbox" name="brief" ${duplicate?'':'checked'}> Create an editable preparation draft from the selected entries</label>`;
+  dialog('Review notice',session?form('review',body+'<label class="inline"><input type="checkbox" name="verified" required> I checked the case and selected entries against the original.</label>','Save selected items'):
+    body+action('access','Open my cases','primary'),true);
+}
+async function saveNotice(fd){
+  if(!session||!notice||!fd.has('verified'))throw Error('Check the original before saving.');
+  const {info,text,hash,source,upload,target,generation}=notice;
+  checkLock(generation);
+  const next=structuredClone(data),c=target?next.cases.find(x=>x.id===target):initialCase();
+  if(!c)throw Error('Choose a case again.');
+  if(!target){
+    for(const k of ['title','court','number'])c[k]=String(fd.get(k)||'').trim();
+    if(!c.title)throw Error('Enter a case name.');
+    if(c.number&&next.cases.some(x=>caseKey(x.number)===caseKey(c.number)))throw Error('That case number already exists. Select the existing case.');
+    next.cases.push(c);
+  }else if(info.number&&c.number&&caseKey(info.number)!==caseKey(c.number))throw Error('The notice number differs from this case. Choose the matching case or create a new one.');
+  const ref=source+' · '+hash.slice(0,16);
+  const additions=[];
+  for(const [i,r] of info.rows.entries()){
+    if(!fd.has('pick'+i))continue;
+    const title=String(fd.get('title'+i)||'').trim(),day=fd.get('day'+i),time=fd.get('time'+i)||'';
+    if(!title||!Locker.dayOK(day))throw Error('Enter a title and valid date for each selected item.');
+    if([...c.entries,...additions].some(e=>e.kind===r.kind&&e.day===day&&e.time===time&&caseKey(e.title)===caseKey(title)))continue;
+    additions.push({...initialEntry(),kind:r.kind,title,day,time,source:ref,notes:'From the notice\n'+r.quote});
+  }
+  if(fd.has('brief')&&!c.entries.some(e=>e.source===ref&&e.kind==='draft')){
+    const outline=[caseLine(c),'Preparation notes · '+source,'Selected entries',
+      ...additions.slice().sort(byDate).map(e=>[format(e.day),hour(e.time),types[e.kind],e.title].filter(Boolean).join(' · ')),
+      ...(!additions.length?['Review the original notice before adding dates.']:[]),
+      ...info.warnings.map(w=>'Check manually · '+w.reason+' '+w.line),
+      'Questions to check','Have any dates or instructions changed?','Which original documents do I need?','My notes'].join('\n');
+    additions.push({...initialEntry(),kind:'draft',title:'Notice preparation · '+fromToday(),source:ref,notes:outline});
+  }
+  if(fd.has('keep')&&!c.entries.some(e=>e.kind==='evidence'&&(e.hash===hash||e.source===ref))){
+    additions.push({...initialEntry(),kind:'evidence',title:(upload?.file||'Notice received · '+fromToday()).slice(0,160),notes:text,source:ref,
+      ...(upload?{hash,bytes:Locker.encode(upload.bytes),file:upload.file}:{})});
+  }
+  if(!additions.length)throw Error('No new entries selected. Existing items were skipped.');
+  c.entries.push(...additions);
+  await persist(next);
+  current=c.id;forgetNotice();visit('overview');notify('Saved '+additions.length+' items to '+c.title+'.');
+}
+
+
 function nav() {
   const links = keys => keys.map(k=>action('go',icon(k,20)+pages[k]+(k==='task'&&openTasks().length?`<small>${openTasks().length}</small>`:''),page===k?'chosen':'','',k)).join('');
   return `<aside id="rail">
@@ -149,7 +316,7 @@ const panel = (title,link,body,cls='') => `<section class="card ${cls}"><header>
 function overview(c) {
   const tasks = c.entries.filter(e=>e.kind==='task').sort((a,b)=>a.done-b.done||byDate(a,b));
   const total = tasks.length, done = total-openTasks().length;
-  return banner(c)+`<div class="grid">
+  return assistantBar(true)+banner(c)+`<div class="grid">
     ${panel(dates().some(e=>e.day<fromToday())?'Dates to review':'Upcoming dates',go('deadline','Calendar'),dates().slice(0,3).map(dateRow).join('')||empty('No open court dates or deadlines.','deadline'))}
     ${panel('My tasks',go('task','View all'),(total?`<div class="progress"><progress aria-label="Completed tasks" value="${done}" max="${total}"></progress>${done} of ${total} done</div>`:'')+(tasks.slice(0,4).map(taskRow).join('')||empty('You have no tasks yet.','task')))}
     ${panel('Recent evidence',go('evidence','View all'),c.entries.filter(e=>e.kind==='evidence').sort((a,b)=>byDate(b,a)).slice(0,3).map(entryRow).join('')||empty('Record the source of a document or photo.','evidence'))}
@@ -200,7 +367,7 @@ function render() {
       !isList?action('go',icon('cases',16)+esc(c.title)+icon('down',14),'link','','cases'):''}</div>
     ${isList?action('newcase',icon('plus')+'New case','primary'):add(page==='overview'?'':page)}</div>
     ${guidance[page]?`<p class="description">${guidance[page]}</p>`:''}
-    ${content(c)}
+    ${page==='cases'?assistantBar(!!c):''}${content(c)}
     <footer>${session?'Encrypted on this device. Back up before clearing browser data.':'Fictional example. Open your own workspace to save cases.'} This organizer provides no legal advice and does not file documents.</footer>
   </main></div>`;
   document.querySelector('.chosen')?.setAttribute('aria-current','page');
@@ -234,7 +401,7 @@ function caseInfo(key) {
 }
 function caseForm(key='') {
   const c=data.cases.find(x=>x.id===key)||initialCase();
-  dialog(key?'Edit case':'New case',form('case',
+  dialog(key?'Edit case':'New case',(key?'':action('intake',icon('spark')+'Fill from a notice','outline autofill'))+form('case',
     field('title','Case name',c.title,{required:true,focus:true,max:160})+field('number','Case number',c.number)+field('court','Court and jurisdiction',c.court)+
     `<div class="pair">${field('role','My role',c.role)}${field('status','Status',c.status,{list:['Active','On hold','Closed']})}</div>`+
     field('notes','Case notes',c.notes,{rows:4}),'Save case',key));
@@ -299,6 +466,7 @@ const plans=[
 ];
 const extras=plans.slice(1);
 const coreTools=[
+  'Notice reader, preparation drafts and case questions',
   'Multiple cases, timelines and search',
   'Calendar, manual dates and tasks',
   'Evidence files and fingerprint checks',
@@ -422,6 +590,7 @@ window.addEventListener('afterprint',()=>$('#paper').replaceChildren());
 function help() {
   dialog('Help & privacy',`<h3>Representing yourself</h3>
     <p>Choose <b>Open my cases</b> to begin. Create a case, enter the dates on your court notices, then add events, evidence, sources and drafts. Use My cases to switch matters.</p>
+    <h3>Read a notice</h3><p>Choose a file or paste text. Review each proposed date against the original. An English text scanner and a small local classifier can miss or misread dates, instructions and court names. Relative deadlines need manual review. Ask my case searches your saved entries. Neither feature checks a court docket.</p>
     <h3>Keep control of your information</h3><p>Case data and files stay in this browser. Your passphrase protects the saved workspace. Clearing browser data, losing the passphrase or using private browsing can cause permanent loss. Make an encrypted backup after changes and keep your originals.</p>
     <p>Use Lock on shared devices. Also sign out in the Case Command account tab. Inactive workspaces lock after 15 minutes. Printing and downloading creates separate copies. This device does not synchronize automatically.</p>
     <h3>Check before acting</h3><p>Review the actual notices, court rules, dates and citations. A matching fingerprint compares file contents only. Case Command does not give legal advice, calculate deadlines, contact a court or file anything.</p>`);
@@ -472,6 +641,7 @@ function resetIdle() {
 let lockGeneration=0;
 function clearWorkspace() {
   lockGeneration++;
+  forgetNotice();
   clearTimeout(idleTimer);clearTimeout(warnTimer); session=null; saved=null;scope='';
   plan='Free';
   data={schema:1,cases:[sampleCase()]};current=data.cases[0].id;
@@ -534,6 +704,9 @@ async function fileBytes(file) {
 }
 async function saveForm(el) {
   const {form:name,id:key}=el.dataset, fd=new FormData(el);
+  if(name==='ask')return answer(String(fd.get('question')));
+  if(name==='intake'&&session)return propose(String(fd.get('noticeText')),null);
+  if(name==='review')return saveNotice(fd);
   if(['restore','create','unlock'].includes(name))return start(name,fd);
   if(!session)return access();
   const next=structuredClone(data);
@@ -586,8 +759,11 @@ async function handle(key,val) {
   if(['export','plans','help','search','access'].includes(key))app.classList.remove('expanded');
   if(!session && ['newcase','editcase','remove','removeCase','edit'].includes(key))return access();
   switch(key) {
+    case 'intake':return startNotice();
+    case 'ask':return askCase();
+    case 'prompt':modal.querySelector('[name=question]').value=val;return answer(val);
     case 'menu':app.classList.toggle('expanded');$('#rail .mobile')?.focus();break;
-    case 'close':modal.close();break;
+    case 'close':forgetNotice();modal.close();break;
     case 'go':visit(val);break;
     case 'help':help();break;
     case 'plans':await planPanel();break;
@@ -640,9 +816,19 @@ document.addEventListener('click',event=>{
   if(el)run(()=>handle(el.dataset.do,el.dataset.value));
 });
 modal.addEventListener('submit',event=>{event.preventDefault();run(()=>saveForm(event.target));});
-modal.addEventListener('input',event=>{if(event.target.name==='query')searchResults(event.target.value);});
+modal.addEventListener('input',event=>{
+  if(event.target.name==='query')searchResults(event.target.value);
+  const fields=event.target.closest('.suggest-fields');
+  if(fields){
+    const d=fields.querySelector('input[type=date]').value,t=fields.querySelector('input[type=time]').value;
+    fields.querySelector('summary span').textContent=(d?format(d):'Set date')+' '+hour(t);
+  }
+});
 modal.addEventListener('change',event=>{
   const target=event.target;
+  if(target.id==='noticefile')return loadNotice(target.files[0]);
+  if(target.id==='destination'&&notice){notice.target=target.value;return reviewNotice();}
+  if(target.hasAttribute('data-pick'))target.closest('.suggestion').querySelector('.suggest-fields').hidden=!target.checked;
   if(target.id==='compare'&&target.files.length)run(async()=>{
     $('#match').textContent='Comparing…';
     $('#match').textContent=(await Locker.digest(await fileBytes(target.files[0])))===find(target.dataset.id).hash ?

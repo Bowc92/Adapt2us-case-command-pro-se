@@ -287,3 +287,41 @@ input[type=file]{font-size:13px}
   #paper .detail p{margin:0;color:#243754;overflow-wrap:anywhere}
   @page{margin:16mm 17mm 19mm;@bottom-right{content:counter(page) " / " counter(pages);font:9pt Arial;color:#465a79}}
 }
+
+@media screen{
+.assistant{display:flex;gap:14px;align-items:center;background:linear-gradient(110deg,#eef5ff,#fff 76%);border:1px solid #c5d9f5;border-radius:15px;padding:16px 18px;margin-bottom:18px}
+.assisticon{background:#ddeaff;color:#144fbc;display:grid;place-items:center;flex:none;border-radius:12px;width:43px;height:43px}
+.assistcopy{min-width:0;flex:1}
+.assistcopy strong{font-size:17px;letter-spacing:-.3px;color:#103b80}
+.assistcopy p,.inside .assistcopy p{font-size:14px;margin:1px 0 0}
+.assistbuttons,.askline,.prompts,.case-target{display:flex;align-items:center;gap:10px}
+.assistbuttons{flex:none}
+.askline input{margin:0}
+.prompts{flex-wrap:wrap;gap:5px 13px;margin:10px 0 19px}
+.prompts button{font-size:13px;background:#eff5fc;padding:2px 10px;border-radius:8px}
+#answers{margin:14px 0}
+#answers h3{margin:10px 0}
+.autofill{width:100%;margin-bottom:18px;background:#eef6ff;color:#144fbc}
+.drop{display:grid;justify-items:center;gap:5px;border:2px dashed #9cbce3;background:#f2f7fe;color:#174888;padding:18px 10px;border-radius:14px;cursor:pointer;text-align:center}
+.drop small{font-size:13px;color:#455e82;font-weight:400}
+.drop input{max-width:370px}
+.drop.over,.drop:hover{border-color:#135bdb;background:#e4eeff}
+.inside details{margin:4px 0 15px;background:#f5f7fb;border-radius:9px;padding:11px 13px;color:#1b4d99}
+.inside summary{cursor:pointer;font-weight:600;overflow-wrap:anywhere}
+.inside .extracted{white-space:pre-wrap;color:var(--ink);max-height:245px;overflow:auto;margin:9px 0 0}
+.inside .case-target{color:#104491;font-weight:600}
+.suggestion,.caution{padding:14px 16px;border-radius:12px;margin:12px 0;border:1px solid #d4e0ef}
+.suggestion:has(input[data-pick]:checked){border-color:#aac7ef;background:#f8fbff}
+.suggestion label.inline{font-weight:680;color:#15365d;margin:0}
+.suggestion blockquote{overflow-wrap:anywhere;color:#435c7c;margin:10px 0 0;padding-left:12px;font-size:14px;border-left:3px solid #abc8ed}
+.inside details.suggest-fields{margin:8px 0 0;background:none;padding:0;font-size:14px}.suggest-fields[open] summary{margin-bottom:10px}.suggestion blockquote{margin-top:4px}.suggestion{padding:12px 14px}.suggestion label.inline{margin-bottom:0}
+.suggest-fields .pair label{margin-bottom:0}
+.caution,.inside p.caution{background:#fff7e6;color:#794618;border-color:#edd0a1;font-size:14px;overflow-wrap:anywhere}
+.caution ul{margin:6px 0 0;padding-left:16px}
+.caution li+li{margin-top:7px}
+.inside progress{width:100%}
+}
+@media screen and (max-width:1100px){.assisticon{display:none}.assistbuttons{gap:7px}.assistbuttons button{padding:0 12px}}
+@media screen and (max-width:870px){.assistant{flex-wrap:wrap;padding:14px;gap:11px}.assistcopy{flex-basis:100%}.assistbuttons{width:100%}.assistbuttons button{flex:1;padding:0 6px}.assistbuttons svg{display:none}}
+@media screen and (max-width:520px){.suggestion .pair{grid-template-columns:minmax(0,1fr)}.suggestion{padding:12px}.inside input[type=date],.inside input[type=time]{max-width:100%;min-width:0;appearance:none}.assistant{padding:12px}.assistcopy p{font-size:13px}.assistbuttons button{font-size:13px}}
+@media print{.assistant{display:none}}

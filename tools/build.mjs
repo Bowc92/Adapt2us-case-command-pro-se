@@ -5,9 +5,10 @@ const text=name=>readFile('web/'+name,'utf8');
 const uri=async name=>'data:image/svg+xml;base64,'+(await readFile('web/'+name)).toString('base64');
 const logo=await readFile('local/wordmark.webp').catch(()=>null);
 if(logo&&createHash('sha256').update(logo).digest('hex')!=='442eb0146c11401a2008a85d71180a805de060023d25b8b67f6ef9b39e535faf')throw Error('Unexpected brand artwork');
+await import('./reader-assets.mjs');
 const site='local/site/';
 await mkdir(site,{recursive:true});
-let app=await text('app.js');
+let app=await text('intake.js')+'\n'+await text('reader.js')+'\n'+await text('app.js');
 if(!logo){
   await rm(site+'wordmark.webp',{force:true});
   app=app.replace(/<img src="wordmark.webp"[^>]*>/,'ADAPT2US');
