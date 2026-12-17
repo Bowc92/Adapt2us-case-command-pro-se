@@ -335,7 +335,7 @@ function calendar() {
       const day=iso(new Date(first.getFullYear(),first.getMonth(),i+1));
       const count=all.filter(e=>e.day===day).length;
       return action('day',String(i+1)+(count?'<i></i>':''),(day===selectedDay?'picked ':'')+(day===fromToday()?'today':''),longDay(day)+', '+count+' entries',day);
-    }).join('')}</div>${action('today','Today','link')}${action('ics',icon('export',16)+'Export calendar','link')}</div>`;
+    }).join('')}</div>${action('today','Today','link')}${action('calendarOptions',icon('export',16)+'Export calendar','link')}</div>`;
   return `<div class="grid"><section class="card">${cal}</section>${panel(selectedDay?format(selectedDay):'This month',selectedDay?action('day','Full month','link'):'',chosen.map(dateRow).join('')||empty('No dates here.','hearing'))}</div>`+
     panel('All open dates',action('new','+ Hearing','link','','hearing'),dates().map(dateRow).join('')||empty('No deadlines or hearings.','deadline'));
 }
@@ -540,27 +540,35 @@ async function premium(type) {
   modal.close();window.print();
 }
 
+function calendarOptions() {
+  const count=records().filter(e=>actionable(e)&&!e.done).length;
+  return `<h3>Calendar file</h3><p>${count} open dates and tasks for this case. Each entry says “Private appointment” unless you include titles. The file is unencrypted. Your calendar may sync it to other devices.</p>
+    <p>Times follow the importing calendar’s local time. Check the original dates after import. Later changes won’t sync.</p>
+    <label class="inline"><input type="checkbox" id="calendarTitles"> Include item types and titles</label>
+    <div class="actions">${action('ics',icon('deadline')+'Calendar file','outline')}</div>`;
+}
 function exportsPanel() {
   if(!active()&&!session)return access();
   dialog('Export & backup',`<p>Encrypted backups include every case and any file copies you saved. Keep the passphrase separately. Printouts, calendar files and text exports are readable by anyone with access to them.</p>
     ${session?`<div class="actions">${action('backup',icon('shield')+'Encrypted backup','primary')}${action('restore','Restore backup','outline')}</div>`:'<p>This is a sample case. Your own cases will have encrypted backup and restore controls here.</p>'}
-    ${active()?`<div class="actions">${action('print',icon('print')+'Print / Save PDF','outline')}${action('ics',icon('deadline')+'Calendar file','outline')}</div>${session&&!standalone?`<p>Extra exports are unencrypted. Keep them private.</p>
+    ${active()?`<div class="actions">${action('print',icon('print')+'Print / Save PDF','outline')}</div>${calendarOptions()}${session&&!standalone?`<p>Extra exports are unencrypted. Keep them private.</p>
     <div class="quick tier-tools">${extras.map(({op,tool,name},i)=>{
       const included=planIndex()>i;
       return action('premium',icon(included?'export':'lock')+tool+'<span>'+(plan===null?'Check access':included?'Included':name+' or higher').replace('Complete or higher','Complete')+'</span>','','',op);
     }).join('')}${action('plans',icon('shield')+'Compare plans')}</div>`:''}`:''}`);
 }
 function calendarExport() {
+  const titles=modal.querySelector('#calendarTitles')?.checked===true;
   const rows = records().filter(e=>actionable(e)&&!e.done);
   if(!rows.length)throw Error('No open dates or tasks to export.');
   const stamp=new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'Z';
   const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ADAPT2US//CCPS//EN'];
   for(const e of rows) {
-    const desc=e.title.replace(/\\/g,'\\\\').replace(/\r?\n/g,'\\n').replace(/[,;]/g,'\\$&');
+    const desc=e.title.replace(/\\/g,'\\\\').replace(/\r\n?|\n/g,'\\n').replace(/[,;]/g,'\\$&');
     const start=e.day.replaceAll('-','');
     lines.push('BEGIN:VEVENT','UID:'+e.id+'@ccps.adapt2us.com','DTSTAMP:'+stamp,
       e.time?'DTSTART:'+start+'T'+e.time.replace(':','')+'00':'DTSTART;VALUE=DATE:'+start,
-      'SUMMARY:'+(session?'':'[Sample] ')+types[e.kind]+' - '+desc,'END:VEVENT');
+      'CLASS:PRIVATE','SUMMARY:'+(session?'':'[Sample] ')+(titles?types[e.kind]+' - '+desc:'Private appointment'),'END:VEVENT');
   }
   lines.push('END:VCALENDAR','');
   function fold(line) {
@@ -775,6 +783,7 @@ async function handle(key,val) {
     case 'lock':lock();break;
     case 'export':await checkPlan();exportsPanel();break;
     case 'print':printCase();break;
+    case 'calendarOptions':dialog('Export calendar',calendarOptions());break;
     case 'ics':calendarExport();break;
     case 'select':current=val;visit('overview');break;
     case 'case':caseInfo(val);break;
