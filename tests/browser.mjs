@@ -103,6 +103,15 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   await click('go','draft');await click('view');assert.match(String(await download(()=>click('text'))),/Sample notes for draft/);await close();
   await click('search');await fill('query','Test event');await l('#results button').click();await expect('Sample notes for event');await close();
   await click('export');const ics=await download(()=>click('ics'));assert.match(String(ics),/T093000/);assert.doesNotMatch(String(ics),/Test task/);
+  if(!published){
+    assert.match(String(ics),/CLASS:PRIVATE/);
+    assert.doesNotMatch(String(ics),/Test hearing|Test deadline|Synthetic matter|Sample notes|Source </);
+    await click('go','deadline');await click('calendarOptions');
+    await l('#calendarTitles').check();
+    const titled=String(await download(()=>click('ics')));
+    assert.match(titled,/Hearing - Test hearing/);assert.doesNotMatch(titled,/Test task|Sample notes|Source </);
+    await click('calendarOptions');assert.equal(await l('#calendarTitles').isChecked(),false);await close();
+  }
   await click('export');const backup=await download(()=>click('backup'));assert.ok(!String(backup).includes('Synthetic matter'));
   await writeFile('local/test-'+mode+'.ccps',backup);
   await close();
