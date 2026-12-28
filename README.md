@@ -1,6 +1,6 @@
 # Case Command Pro Se
 
-[Open Case Command Pro Se](https://ccps.adapt2us.com/) to explore a fictional case. Select **Open my cases**, sign in or register for a Case Command account, then return and select **Check access**. Set a separate workspace passphrase. Keep that passphrase and an encrypted backup somewhere safe.
+[Open Case Command Pro Se](https://ccps.adapt2us.com/) to see an example and compare plans. Choose **Start free** or [open personal sign-in](https://ccps.adapt2us.com/?personal=1). Sign in or register for a personal Case Command account and return to the original tab. If needed, select **Check access again**. Set a separate workspace passphrase. Keep that passphrase and an encrypted backup somewhere safe. Your account alone cannot recover cases from another browser.
 
 The personal workspace is free. Paid export tiers are listed for preview. There is no checkout. See [status](docs/STATUS.md), [architecture](docs/ARCHITECTURE.md) and [development rules](AGENTS.md).
 
@@ -29,9 +29,11 @@ node tests/browser.mjs
 node tests/notice-browser.mjs
 node tests/notice-browser.mjs --offline
 node tests/browser.mjs --live
+node tests/browser.mjs --published-assets
+node tests/notice-browser.mjs --published-assets
 node tools/check-live.mjs
 ```
 
-The public build uses a text logo unless authorized artwork is available at `local/wordmark.webp`. The build verifies the approved digest. The live file comparison expects that artwork and curl. No confidential records or private deployment credentials belong in this repository.
+The public build uses a text logo unless authorized artwork is available at `local/wordmark.webp`. The build verifies the approved digest. Set `CCPS_HOSTED_APP_SHA256` and `CCPS_HOSTED_STYLE_SHA256` from the approved branded release before comparing live files. The live comparison expects the artwork and exits with code 2 when the app digest is missing. No confidential records or private deployment credentials belong in this repository.
 
 Python 3.10+ is sufficient for the original standalone SQLite core and its tests. The browser workspace does not automatically import SQLite records. Public repository visibility does not grant an open-source license.

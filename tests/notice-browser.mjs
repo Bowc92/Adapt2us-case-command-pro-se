@@ -26,6 +26,7 @@ try{
       return route.fulfill({status:result.status,headers:Object.fromEntries(result.headers),body:await result.text()});
     }
     if(url.startsWith('file:')&&offline)return route.continue();
+    if(live&&req.method()==='GET'&&['?personal=1','?personal=login','?personal=style','adapt2us-192.png'].some(x=>url===base+x))return route.continue();
     if(!url.startsWith(base)||req.method()!=='GET'||new URL(url).search){issues.push('Unexpected request '+url.slice(0,90));return route.abort();}
     const path=new URL(url).pathname;
     requests.add(path);
@@ -48,8 +49,8 @@ try{
   await fixture.setContent('<img style="width:100%" src="data:image/png;base64,'+png.toString('base64')+'">');
   const scanPDF=await fixture.pdf();await fixture.close();
   if(offline)await ctx.setOffline(true);
-  await p.goto(offline?pathToFileURL(resolve('local/Case Command Pro Se.html')).href:base);
-  if(!offline){
+  await p.goto(offline?pathToFileURL(resolve('local/Case Command Pro Se.html')).href:live?base+'?personal=1':base);
+  if(!offline&&!live){
     await p.screenshot({path:'local/assistant.png'});
     await click('intake');await expect('Review notice');await expect('Fictional example. Open');
     assert.equal(await p.locator('[name=verified]').count(),0);await close();
@@ -95,10 +96,20 @@ try{
   await expect('No date calculated');await expect('Ambiguous');assert.equal(await l('#destination').inputValue(),'');
   await l('#destination').selectOption({index:1});await check();await submit();await expect('notice number differs');await close();
   await click('intake');await fill('noticeText','Case No. CV-88231\nNotice issued on May 17, 2031.\nConference on May 23, 2031 at 10:00 AM');await submit();
-  assert.ok(await l('#destination').inputValue());await l('[name=pick1]').uncheck();await check();await submit();
+  const target=await l('#destination').inputValue();
+  assert.ok(target);await l('[name=pick1]').uncheck();
+  await p.locator('.suggest-fields summary').first().click();await fill('day0','2031-05-15');
+  await l('#destination').selectOption('');assert.equal(await l('[name=day0]').inputValue(),'2031-05-15');
+  assert.equal(await l('[name=pick1]').isChecked(),false);
+  await l('#destination').selectOption(target);assert.equal(await l('[name=day0]').inputValue(),'2031-05-15');
+  assert.equal(await l('[name=pick1]').isChecked(),false);
+  await check();await submit();
   await expect('Quinn v. Avery');
   await click('lock');await click('access');if(!offline)await click('unlock');await fill('pass',pass);await submit();
-  await expect('Print lease');await click('ask');await fill('question','Evidence');await submit();
+  await expect('Print lease');await click('ask');await fill('question','Timeline');await submit();
+  await l('#answers button').click();await expect('Notice issued on May 17, 2031');
+  await click('edit');assert.equal(await l('[name=day]').inputValue(),'2031-05-15');await close();
+  await click('ask');await fill('question','Evidence');await submit();
   await l('#answers button').click();await expect('SHA-256');
   const download=p.waitForEvent('download');await click('attachment');assert.equal(String(await readFile(await (await download).path())),notice);await close();
   await click('ask');await fill('question','Drafts');await submit();await l('#answers button').click();await expect('Working draft');await expect('Preparation notes');await close();

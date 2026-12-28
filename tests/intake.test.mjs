@@ -46,3 +46,14 @@ test('Question matching respects the selected records, completion and time',()=>
     assert.deepEqual(ask(q),result.map(n=>'Entry '+n),q);
   }
 });
+test('Negated, waived and time-zone dependent dates require review',()=>{
+  for(const line of ['Hearing May 15, 2030 at 10:00 AM\nTime zone: Pacific','Hearing on July 17, 2030 at 10:00 AM\nThis notice replaces the prior date.','No hearing on September 15, 2031','Deadline was waived on May 19, 2031','Hearing on March 27, 2028 at 4:30 PM Pacific','Trial will not be held on April 20, 2029','No further appearance on March 14, 2029']){
+    const s=parse(line);
+    assert.ok(s.warnings.length,line);assert.ok(!s.rows.some(e=>e.selected),line);
+  }
+});
+test('Spaced dockets are complete or explicitly unconfirmed',()=>{
+  assert.equal(parse('Case Number: 2026 CV 0456').number,'2026 CV 0456');
+  const s=parse('Case Number: 2026 CV 0456 | Other docket\nHearing May 19, 2031');
+  assert.equal(s.number,'');assert.ok(s.uncertainNumber);assert.equal(s.rows[0].selected,false);
+});

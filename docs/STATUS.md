@@ -1,6 +1,8 @@
-# Release status · December 16, 2026
+# Release status · December 28, 2026
 
-The hosted site serves an interactive sample and a free personal organizer. A single-file offline build is generated separately. The free tier includes multiple cases, manual and notice-assisted hearings and deadlines, tasks, chronology, research and source review, draft text, evidence fingerprints and optional copies, search, calendar export, print and encrypted backup/restore.
+The hosted site provides a public example and a free personal organizer. Use a personal Case Command account and keep your workspace passphrase separate from your sign-in. The encrypted records stay in your current browser. Sign-in recovery cannot restore the passphrase or missing files. Download an encrypted backup before changing devices or clearing browser data. A single-file offline build is generated separately.
+
+The free tier includes multiple cases, manual and notice-assisted hearings and deadlines, tasks, chronology, research and source review, draft text, evidence fingerprints and optional copies, search, calendar export, print and encrypted backup/restore. Calendar entries omit case titles by default. Compare dates and times with the original, including cancellations and replacements. The reader cannot calculate legal deadlines.
 
 | Plan | Monthly USD | Additional features |
 | --- | ---: | --- |
@@ -11,7 +13,7 @@ The hosted site serves an interactive sample and a free personal organizer. A si
 
 Paid tools have been exercised with synthetic grants. No checkout, card collection, automatic subscription management or revenue processing is active. The app supports a free personal account regardless of plan.
 
-Local checks cover the original three Python tests, five Node tests, simulated identity, isolated Worker runtime and Chrome workflows with synthetic cases. Live checks covered registration, personal access, lock and reopen, denied paid access, account logout, public pages and deployed asset hashes. The temporary test account was removed. No real case data was migrated.
+Local checks cover the three Python tests, thirteen Node tests, isolated account and plan checks and Chrome workflows with synthetic cases. The December 28 tests use simulated identities for case workflows. Live registration, recovery and authenticated production access need separate verification for this release. No real case data was migrated.
 
 Remaining verification includes physical mobile devices, cross-browser storage behavior, accessibility review with assistive technology, independent security review, paid provider integration and recovery across devices. No automatic cloud sync, legal advice, case-law lookup or automated filing is provided.
 
@@ -23,7 +25,7 @@ The notice tests create synthetic documents, check matching personal cases and p
 
 ## Tier verification
 
-[Compare the plans](https://ccps.adapt2us.com/#plans). All four hosted plans include the free organizer. The standalone build provides the free tools without an account. Paid formats require a signed-in personal account with a valid server grant.
+[Compare the plans](https://adapt2us.com/ccps/#pricing). All four hosted plans include the free organizer. The standalone build provides the free tools without an account. Paid formats require a signed-in personal account with a valid server grant.
 
 | Export | Free | Plus | Premium | Complete |
 | --- | --- | --- | --- | --- |

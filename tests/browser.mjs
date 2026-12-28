@@ -25,7 +25,7 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   p.setDefaultNavigationTimeout(45000);
   p.on('pageerror',e=>errors.push(e.message));
   p.on('console',msg=>{if(msg.text().includes('violates'))errors.push(msg.text().slice(-240));});
-  const url=mode==='standalone'?desktop:base;
+  const url=mode==='standalone'?desktop:published?base+'?personal=1':base;
   let tier=round,who='user-one',signedIn=false;
   if(mode==='hosted') {
     if(!published)await p.route(base+'**',async r=>{
@@ -50,8 +50,30 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   const expect=async text=>p.getByText(text,{exact:false}).first().waitFor({state:'visible'});
   const close=()=>click('close');
   const download=async op=>{const pending=p.waitForEvent('download');await op();return readFile(await (await pending).path());};
+  if(mode==='public'){
+    await p.goto(base);await expect('Plans for individuals');
+    for(const item of ['19.99','49.99','99.99'])await expect(item);
+    const personal=base+'?personal=1';
+    assert.ok(await p.locator('a[href="'+personal+'"]').count());
+    const denial=p.waitForResponse(r=>r.url()===login+'access'&&r.request().method()==='POST');
+    await p.goto(personal);
+    assert.equal((await denial).status(),401);
+    await expect('Sign in or create your personal account');
+    assert.equal(await p.locator('[data-do=access],script[src="/app.js"]').count(),0);
+    for(const width of [320,390,768,1366]){
+      await p.setViewportSize({width,height:860});
+      assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth),width);
+    }
+    await p.screenshot({path:'local/live-signin.png'});
+    console.log('Live personal plans, layout and anonymous access denial passed');
+    await p.close();continue;
+  }
+  if(published)signedIn=true;
   await p.goto(url);
-  if(mode==='public'||round==='Free'){
+  if(published){
+    await expect('Create a private workspace');await close();signedIn=false;
+  }
+  if(round==='Free'&&!published){
     await p.goto(base+'#plans');await expect('Plans for individuals');
     await l('dialog').screenshot({path:'local/plans-desktop.png'});
     for(const width of [320,390,560,680,768]){
@@ -74,10 +96,6 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   await click('access');
   if(mode!=='standalone'){
     await click('unlock');await expect('Sign in to your Case Command account');
-    if(mode==='public'){
-      await close();await p.screenshot({path:'local/live-1440.png'});
-      console.log('Live sample, plans, navigation, layouts and signed-out access passed');continue;
-    }
     signedIn=true;await click('unlock');
   }
   await expect('Create a private workspace');await fill('pass',pass);await fill('again',pass);await submit();
@@ -103,7 +121,7 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
   await click('go','draft');await click('view');assert.match(String(await download(()=>click('text'))),/Sample notes for draft/);await close();
   await click('search');await fill('query','Test event');await l('#results button').click();await expect('Sample notes for event');await close();
   await click('export');const ics=await download(()=>click('ics'));assert.match(String(ics),/T093000/);assert.doesNotMatch(String(ics),/Test task/);
-  if(!published){
+  {
     assert.match(String(ics),/CLASS:PRIVATE/);
     assert.doesNotMatch(String(ics),/Test hearing|Test deadline|Synthetic matter|Sample notes|Source </);
     await click('go','deadline');await click('calendarOptions');
@@ -196,16 +214,36 @@ for(const round of rounds.filter(name=>!process.env.CCPS_CHECK||process.env.CCPS
     }
   }
 
+  if(mode==='hosted'){
+    const reopen=async()=>{
+      who='user-one';signedIn=true;await click('access');await click('unlock');
+      await fill('pass',pass);await submit();await expect('Synthetic matter <b>one</b>');
+    };
+    await click('export');who='user-two';await l('dialog [data-do=print]').click();await expect('Rivera v.');
+    assert.equal(await l('#paper').textContent(),'');assert.equal(await p.locator('[data-do=lock]').count(),0);
+    await reopen();
+    signedIn=false;await click('export');await expect('Rivera v.');
+    assert.equal(await p.locator('dialog[open]').count(),0);
+    await reopen();
+    signedIn=false;await p.evaluate(()=>window.dispatchEvent(new Event('focus')));await expect('Rivera v.');
+    await reopen();
+    console.log(round,'account switch, signed-out export denial, focus lock and recovery passed');
+  }
   await click('lock');await expect('Rivera v.');
   await click('access');if(mode==='hosted')await click('unlock');
   await fill('pass',pass);await submit();await expect('Synthetic matter <b>one</b>');
   await click('search');await fill('query','Test event');
   await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
   for(const sel of ['#app','#modal','#paper','#notice'])assert.equal(await l(sel).textContent(),'');
-  await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
-  await expect('Rivera v.');assert.equal(await l('[data-do=lock]').count(),0);
-  await p.reload();
-  if(mode==='hosted'){
+  if(published){
+    who='user-two';await p.reload();await expect('Create a private workspace');await close();
+    who='user-one';await click('access');await click('unlock');
+  }else{
+    await p.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+    await expect('Rivera v.');assert.equal(await l('[data-do=lock]').count(),0);
+    await p.reload();
+  }
+  if(mode==='hosted'&&!published){
     who='user-two';await click('access');await click('unlock');await expect('Create a private workspace');await close();
     who='user-one';await click('access');await click('unlock');
   }

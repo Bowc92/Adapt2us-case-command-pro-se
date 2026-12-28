@@ -188,9 +188,26 @@ async function propose(raw,upload){
   checkLock(generation);
   const info=Intake.analyze(text);
   const matched=info.number?data.cases.filter(c=>caseKey(c.number)===caseKey(info.number)):[];
-  const target=info.number?(matched.length===1?matched[0]:null):active();
+  const target=info.uncertainNumber?null:info.number?(matched.length===1?matched[0]:null):active();
   notice={info,text,hash,upload,generation,target:target?.id||'',source:upload?.file||(session?'Pasted notice':'Fictional example')};
   reviewNotice();
+}
+function changeDestination(target){
+  const form=target.form,fd=new FormData(form);
+  const names=['title','number','court'];
+  if(!notice.target)notice.newCase=Object.fromEntries(names.map(k=>[k,fd.get(k)]));
+  // Keep corrections separate from quoted source text. Re-run duplicate checks for the new case.
+  notice.info.rows.forEach((r,i)=>{
+    for(const field of ['title','day','time'])r[field]=fd.get(field+i);
+    if(form.elements['pick'+i].dataset.edited)r.selected=fd.has('pick'+i);
+  });
+  const keep=fd.has('keep'),brief=fd.has('brief');
+  notice.target=target.value;
+  reviewNotice();
+  const next=$('#destination').form;
+  if(!notice.target&&notice.newCase)for(const k of names)next.elements[k].value=notice.newCase[k];
+  if(!keep)next.elements.keep.checked=false;
+  if(!brief)next.elements.brief.checked=false;
 }
 function reviewNotice(){
   const {info,text,upload,target,source,hash}=notice;
@@ -478,7 +495,7 @@ const planIndex=()=>plans.findIndex(p=>p.name===plan);
 async function checkPlan() {
   if(!session||standalone)return;
   try {await recheck();}
-  catch {plan=null;}
+  catch (err){if(!session)throw err;plan=null;}
 }
 async function planPanel(denied='') {
   await checkPlan();
@@ -502,13 +519,17 @@ const caseLine=c=>[c.title,c.number&&'#'+c.number,c.court].filter(Boolean).join(
 const safeFile=name=>name.replace(/[\\/:*?"<>|\u202a-\u202e]/g,'_');
 async function premium(type) {
   if(!session||standalone)return planPanel();
+  const generation=lockGeneration;
   const tool=extras.find(p=>p.op===type);
   if(!tool||!active())throw Error('Select a case before exporting.');
   const response=await fetch(accessURL.replace(/access$/,type),{method:'POST',credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  checkLock(generation);
+  if(response.status===401)endPersonalSession();
   if(response.status===403)return planPanel(tool.tool);
   if(!response.ok)throw Error('Sign in and check access again before using this export.');
   const result=await response.json();
-  if(!session||scope!==result.workspace)throw Error('Lock and reopen your own workspace first.');
+  checkLock(generation);
+  if(!session||scope!==result.workspace)endPersonalSession();
   const {title,groups,columns}=result.format;
   if(type==='bundle') {
     const items=records().filter(e=>e.kind==='evidence').sort(byDate);
@@ -528,6 +549,7 @@ async function premium(type) {
     <tbody>${rows.map(row=>'<tr>'+row.map(x=>cell(x)).join('')+'</tr>').join('')}</tbody></table></section>
     <h2>Saved copies</h2><p>${copies?'Only files saved with an encrypted copy are included. Open only files you trust.':'No file copies were saved. This bundle contains the index only.'}</p>
     ${items.map((e,i)=>e.bytes?`<p><a href="data:application/octet-stream;base64,${esc(e.bytes)}" download="${esc(safeFile(e.file))}">${i+1}. ${esc(e.file)}</a></p>`:'').join('')}</body></html>`;
+    checkLock(generation);
     download('evidence-inventory.html',html,'text/html;charset=utf-8');modal.close();return;
   }
   const planner=type==='planner';
@@ -604,13 +626,21 @@ function help() {
     <h3>Check before acting</h3><p>Review the actual notices, court rules, dates and citations. A matching fingerprint compares file contents only. Case Command does not give legal advice, calculate deadlines, contact a court or file anything.</p>`);
 }
 const accessURL='https://adapt2us.com/api/ccps/v1/access';
+function endPersonalSession(){
+  clearWorkspace();visit('overview');
+  throw Error('Workspace locked. Sign in again with your personal Case Command account.');
+}
 async function entitlement() {
+  const generation=lockGeneration;
   if(standalone){plan='Free';return 'local';}
   const response=await fetch(accessURL,{method:'POST',credentials:'include',cache:'no-store',redirect:'error',signal:AbortSignal.timeout(15000)});
+  checkLock(generation);
+  if(session&&[401,403].includes(response.status))endPersonalSession();
   if(!response.ok)throw Error(({401:'Sign in to your Case Command account, then return here and check access.',403:'Sign in with a personal Case Command account.'})[response.status]||'The account service is unavailable. Please try again later.');
   const {workspace,plan:level}=await response.json();
+  checkLock(generation);
+  if(session&&workspace!==scope)endPersonalSession();
   if(!/^[a-f0-9]{64}$/.test(workspace))throw Error('No Pro Se workspace was authorized.');
-  if(session&&workspace!==scope)throw Error('The active account has changed. Lock and reopen this workspace.');
   plan=plans.some(p=>p.name===level)?level:null;
   return workspace;
 }
@@ -664,8 +694,21 @@ function checkLock(generation) {
   if(generation!==lockGeneration)throw Error('Workspace locked. Reopen it to check your last change.');
 }
 async function recheck() {
-  if(await entitlement()!==scope)throw Error('The active account has changed. Lock and reopen this workspace.');
+  const generation=lockGeneration,expected=scope;
+  const authorized=await entitlement();
+  checkLock(generation);
+  if(authorized!==expected||scope!==expected)endPersonalSession();
 }
+let verifying=false;
+async function checkReturningAccount(){
+  if(standalone||!session||document.hidden||verifying)return;
+  verifying=true;
+  try{await recheck();}
+  catch(err){if(!session)notify(err.message);else notify('Cannot check access. Keep an encrypted backup and reconnect.');}
+  finally{verifying=false;}
+}
+window.addEventListener('focus',checkReturningAccount);
+document.addEventListener('visibilitychange',checkReturningAccount);
 async function persist(next,keys=session) {
   if(!keys)throw Error('Open your own workspace to save changes.');
   const generation=lockGeneration;
@@ -764,6 +807,10 @@ async function saveForm(el) {
 }
 
 async function handle(key,val) {
+  if(session&&!standalone){
+    if(['print','ics','attachment','text','restore','calendarOptions','send-request'].includes(key))await recheck();
+    if(key==='backup')await checkPlan();
+  }
   if(['export','plans','help','search','access'].includes(key))app.classList.remove('expanded');
   if(!session && ['newcase','editcase','remove','removeCase','edit'].includes(key))return access();
   switch(key) {
@@ -796,8 +843,10 @@ async function handle(key,val) {
     case 'removeCase':confirmDelete(val,true);break;
     case 'text':download('working-draft.txt',find(val).title+'\n\n'+find(val).notes,'text/plain;charset=utf-8');break;
     case 'attachment':{
+      const generation=lockGeneration;
       const e=find(val), bytes=Locker.decode(e.bytes);
       if(await Locker.digest(bytes)!==e.hash)throw Error('File does not match its fingerprint.');
+      checkLock(generation);
       download(safeFile(e.file),bytes);break;
     }
     case 'toggle':{
@@ -836,8 +885,11 @@ modal.addEventListener('input',event=>{
 modal.addEventListener('change',event=>{
   const target=event.target;
   if(target.id==='noticefile')return loadNotice(target.files[0]);
-  if(target.id==='destination'&&notice){notice.target=target.value;return reviewNotice();}
-  if(target.hasAttribute('data-pick'))target.closest('.suggestion').querySelector('.suggest-fields').hidden=!target.checked;
+  if(target.id==='destination'&&notice)return changeDestination(target);
+  if(target.hasAttribute('data-pick')){
+    target.dataset.edited='1';
+    target.closest('.suggestion').querySelector('.suggest-fields').hidden=!target.checked;
+  }
   if(target.id==='compare'&&target.files.length)run(async()=>{
     $('#match').textContent='Comparing…';
     $('#match').textContent=(await Locker.digest(await fileBytes(target.files[0])))===find(target.dataset.id).hash ?

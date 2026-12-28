@@ -36,7 +36,7 @@ const Intake=(()=>{
     const iso=[y,pad(m),pad(d)].join('-');
     return y>=1900&&y<=2200&&m>=1&&m<=12&&d>=1&&d<=31&&new Date(iso+'T12:00:00Z').toISOString().startsWith(iso)?iso:'';
   }
-  const cancelled=/\b(?:cancel(?:l?ed|lation)|vacated?|reschedul\w*|continued|continuance|postpon\w*|stayed|extended|supersed\w*|amended|withdrawn|disregard|no longer|not required|not scheduled|previously|do not|tentative|proposed)\b/i;
+  const cancelled=/\b(?:cancel(?:l?ed|lation)|vacated?|reschedul\w*|continued|continuance|postpon\w*|stayed|extended|replaces? (?:the )?(?:prior|previous|earlier|original)\b|supersed\w*|amended|withdrawn|disregard|no longer|no (?:further |in.person )?(?:hearing|trial|conference|appearance|deadline|filing|response)|not (?:be |being )?(?:required|held|scheduled|due|set|needed|proceed|occur)|waiv(?:e|ed|er)|rescinded|dismissed|stricken|removed from|off calendar|previously|do not|tentative|proposed)\b/i;
   const relative=/\b(?:within|before|after|from (?:service|receipt)|(?:\d+|ten|seven|thirty|fourteen)\s+(?:(?:business|calendar|court)\s+)?days?|tomorrow|next (?:week|month|monday|tuesday|wednesday|thursday|friday))\b/i;
   const hearing=/\b(?:hearing|appear(?:ance)?|conference|trial|mediation|arraignment|oral argument|court date)\b/i;
   const deadline=/\b(?:deadline|due|no later than|last day|expires?|(?:file|submit|return|serve|provide|deliver|pay|respond|send)\b.{0,65}\bby|must\b.{0,65}\bby)\b/i;
@@ -46,9 +46,22 @@ const Intake=(()=>{
     const lines=raw.replace(/\r\n?/g,'\n').split(/\n|;\s+|(?<=[.!?])\s+(?=(?:Please|You|The |Bring |Prepare |Submit |File |Hearing |Deadline |Review |Attend |Response |Return |Exhibits? |Trial |Court |Appear ))/).map(tidy).filter(Boolean);
     const rows=[],warnings=[],seen=new Set();
     const warn=(reason,line)=>{if(warnings.length<30)warnings.push({reason,line:line.slice(0,450)});};
-    const numberList=[...new Set(lines.map(s=>s.match(/\b(?:case|docket|cause|file|civil action)\s*(?:no\.?|number|#|:)\s*[:#]?\s*([a-z0-9][a-z0-9:./_-]{1,60})/i)?.[1]?.replace(/\.$/,'')).filter(v=>v&&/\d/.test(v)))];
+    const numberList=[];
+    let uncertainNumber=false;
+    for(const line of lines){
+      const m=line.match(/\b(?:case|docket|cause|file|civil action)\s*(?:no\b\.?|number\b|#|:)\s*[:#]?\s*(.+)$/i);
+      if(!m)continue;
+      const value=m[1].replace(/\.$/,'').trim();
+      if(!/^(?=.{2,65}$)(?=.*\d)[a-z0-9][a-z0-9:./_-]*(?:\s+(?:[a-z]{1,5}|[0-9]{1,16}|[-/]))*$/i.test(value)){
+        warn('Unclear case number. Choose the correct case.',line);
+        uncertainNumber=true;continue;
+      }
+      if(!numberList.includes(value))numberList.push(value);
+    }
     const court=(lines.find(s=>/\bcourt\b/i.test(s)&&!/court (?:date|appearance|order|hearing|notice)|\d{4}/i.test(s)&&s.length<180)||'').replace(/^court\s*:\s*/i,'');
     const title=(lines.find(s=>/\s(?:v\.?|vs\.?|versus)\s/i.test(s)&&s.length<160)||lines.find(s=>/^(?:case (?:name|title)|caption)\s*:/i.test(s))||'').replace(/^(?:case (?:name|title)|caption)\s*:\s*/i,'').slice(0,160);
+    const zone=lines.find(s=>/^(?:time\s*zone\b|(?:all )?times? (?:shown |are )?(?:in |use )?(?:pacific|central|eastern|mountain|[ECMP][DS]?T)\b)/i.test(s));
+    if(zone)warn('A time zone is listed. Compare all times with the original.',zone);
     const changed=lines.some(s=>cancelled.test(s));
     if(changed)warn('Possible change or cancellation. Compare with earlier notices. No dates selected.',lines.find(s=>cancelled.test(s)));
     if(numberList.length>1)warn('Multiple case numbers. Confirm the correct case.',numberList.join(', '));
@@ -68,7 +81,7 @@ const Intake=(()=>{
         day=parseDate(found[0]);
         if(!day){warn('Ambiguous or invalid date. Check month and day.',line);continue;}
         const clock=[...line.matchAll(timeRE)];
-        if(clock.length>1||/\b(?:UTC|GMT|[ECMP][DS]?T|[a-z]+ time|noon|midnight)\b/i.test(line)||/\bat\s+\d{1,2}\b/i.test(line)&&!clock.length){
+        if(clock.length>1||/\b(?:UTC|GMT|[ECMP][DS]?T|(?:H|A|AK)[DS]T|eastern|central|mountain|pacific|hawaii|alaska|[a-z]+ time|noon|midnight)\b/i.test(line)||/\bat\s+\d{1,2}\b/i.test(line)&&!clock.length){
           warn('Check time or time zone manually.',line);continue;
         }
         if(clock.length){
@@ -92,10 +105,10 @@ const Intake=(()=>{
       const key=kind+'|'+line.toLowerCase();
       if(seen.has(key))continue;
       seen.add(key);
-      rows.push({kind,title:titleText.slice(0,160),day,time,quote:line,selected:!changed&&numberList.length<2});
+      rows.push({kind,title:titleText.slice(0,160),day,time,quote:line,selected:!zone&&!changed&&!uncertainNumber&&numberList.length<2});
     }
     if(limited)warn('Only the first 24 items are listed. Check remaining text.','');
-    return {title,court,number:numberList.length===1?numberList[0]:'',rows,warnings};
+    return {title,court,uncertainNumber:uncertainNumber||numberList.length>1,number:!uncertainNumber&&numberList.length===1?numberList[0]:'',rows,warnings};
   }
   function ask(query,entries,today) {
     const q=query.trim().toLowerCase(),intent=classify(q);
